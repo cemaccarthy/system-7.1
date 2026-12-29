@@ -11,44 +11,32 @@
 <title>System 7.1</title>
 <style>
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:#000;font:16px Geneva,Verdana,sans-serif;overscroll-behavior:none}
-body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-header{display:flex;flex:none;gap:8px;align-items:center;height:22px;padding:0 8px;background:#fff;color:#000;border-bottom:1px solid #000}
-h1{font-size:12px;margin:0 auto 0 0}
-header button{font-size:12px;line-height:18px;padding:0 10px;border-width:1px;border-radius:4px;touch-action:manipulation}
-button,input{font:inherit;padding:8px 14px;border:2px solid #000;border-radius:8px;background:#fff;color:#000}
-main{flex:1;position:relative;overflow:hidden;min-height:0}
-iframe{position:absolute;left:50%;top:50%;width:800px;height:600px;border:0}
-dialog{border:3px double #000;width:min(460px,92vw);background:#fff;color:#000}
-dialog button,dialog input{width:100%;margin-top:8px}
-p{font-size:14px;line-height:1.4}
+html,body{margin:0;background:#000;overflow:hidden;overscroll-behavior:none;font:14px Geneva,Verdana,sans-serif}
+body{position:fixed;inset:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+main{flex:1;min-height:0;position:relative;overflow:hidden}
+iframe{position:absolute;left:50%;top:50%;border:0}
+footer{flex:none;height:22px;display:flex;justify-content:flex-end;align-items:center;gap:6px;padding-right:8px}
+footer button{background:#000;color:#777;border:1px solid #333;border-radius:4px;font:11px/16px Geneva,sans-serif;padding:0 8px;touch-action:manipulation}
+dialog{width:min(380px,92vw);background:#000;color:#ccc;border:1px solid #555;border-radius:8px}
+dialog button,dialog input{width:100%;margin-top:8px;padding:8px;font:inherit;background:#000;color:#ccc;border:1px solid #555;border-radius:6px}
 </style>
 </head>
 <body>
-<header>
-  <h1>System 7.1</h1>
-  <button id="mount">Mount drive</button>
-  <button id="restart">Reset</button>
-</header>
-<main>
-  <iframe id="mac" title="Macintosh screen" allow="cross-origin-isolated; autoplay; fullscreen"></iframe>
-</main>
-<dialog id="dlg">
-  <strong>Mount a drive</strong>
-  <p>Wait for the Mac to finish starting. Use an uncompressed disk image (.dsk or .img).</p>
+<main><iframe id="mac" title="Macintosh screen" allow="cross-origin-isolated; autoplay; fullscreen"></iframe></main>
+<footer><button id="mount">mount</button><button id="restart">reset</button></footer>
+<dialog id="dlg" aria-label="Mount a disk">
   <div id="list"></div>
-  <input id="url" type="url" placeholder="https://example.com/disk.dsk" aria-label="Disk image address">
-  <button id="load">Mount from address</button>
+  <input id="url" type="url" placeholder="Disk image address (.dsk, .img)" aria-label="Disk image address">
+  <button id="load">Mount</button>
   <p id="msg" role="status"></p>
   <button id="close">Close</button>
 </dialog>
 <script>
 const $ = id => document.getElementById(id);
 const mac = $('mac');
+let W, H;
 
-// Give the Mac the same shape as the space below the top line, so it fills it.
-let W = 800;
-const H = 600;
+// The Mac's resolution is taken from the frame's size, so match the device.
 function fit() {
   const m = mac.parentElement;
   const s = Math.min(m.clientWidth / W, m.clientHeight / H);
@@ -56,9 +44,13 @@ function fit() {
 }
 function boot() {
   const m = mac.parentElement;
-  W = Math.round(H * m.clientWidth / m.clientHeight / 8) * 8;
+  const up = Math.max(1, 640 / m.clientWidth, 480 / m.clientHeight); // small phones
+  W = Math.floor(m.clientWidth * up);
+  H = Math.floor(m.clientHeight * up);
   mac.style.width = W + 'px';
-  mac.src = 'https://infinitemac.org/embed?disk=System+7.1&machine=Quadra+650&infinite_hd=true&saved_hd=true&screenSize=' + W + 'x' + H;
+  mac.style.height = H + 'px';
+  // No screenSize parameter: it brings back the bezel and the side drawers.
+  mac.src = 'https://infinitemac.org/embed?disk=System+7.1&machine=Quadra+650&infinite_hd=true&saved_hd=true';
   fit();
 }
 addEventListener('resize', fit);
@@ -68,7 +60,7 @@ function mountDisk(path) {
   let url;
   try { url = new URL(path, location.href); } catch { $('msg').textContent = 'That address is not valid.'; return; }
   mac.contentWindow.postMessage({type: 'emulator_load_disk', url: url.href}, 'https://infinitemac.org');
-  $('msg').textContent = 'Sent to the Mac. The disk should appear on the desktop shortly.';
+  $('dlg').close();
 }
 
 $('mount').onclick = async () => {
