@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="System 7.1">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -12,8 +13,9 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:#000;font:16px Geneva,Verdana,sans-serif;overscroll-behavior:none}
 body{display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-header{display:flex;gap:10px;align-items:center;padding:6px 12px;background:#fff;color:#000;border-bottom:2px solid #000}
-h1{font-size:16px;margin:0 auto 0 0}
+header{display:flex;flex:none;gap:8px;align-items:center;height:22px;padding:0 8px;background:#fff;color:#000;border-bottom:1px solid #000}
+h1{font-size:12px;margin:0 auto 0 0}
+header button{font-size:12px;line-height:18px;padding:0 10px;border-width:1px;border-radius:4px;touch-action:manipulation}
 button,input{font:inherit;padding:8px 14px;border:2px solid #000;border-radius:8px;background:#fff;color:#000}
 main{flex:1;position:relative;overflow:hidden;min-height:0}
 iframe{position:absolute;left:50%;top:50%;width:800px;height:600px;border:0}
@@ -26,11 +28,10 @@ p{font-size:14px;line-height:1.4}
 <header>
   <h1>System 7.1</h1>
   <button id="mount">Mount drive</button>
-  <button id="restart">Restart</button>
+  <button id="restart">Reset</button>
 </header>
 <main>
-  <iframe id="mac" title="Macintosh screen" allow="cross-origin-isolated; autoplay; fullscreen"
-   src="https://infinitemac.org/embed?disk=System+7.1&machine=Quadra+650&infinite_hd=true&saved_hd=true&screenSize=800x600"></iframe>
+  <iframe id="mac" title="Macintosh screen" allow="cross-origin-isolated; autoplay; fullscreen"></iframe>
 </main>
 <dialog id="dlg">
   <strong>Mount a drive</strong>
@@ -45,13 +46,23 @@ p{font-size:14px;line-height:1.4}
 const $ = id => document.getElementById(id);
 const mac = $('mac');
 
+// Give the Mac the same shape as the space below the top line, so it fills it.
+let W = 800;
+const H = 600;
 function fit() {
   const m = mac.parentElement;
-  const s = Math.min(m.clientWidth / 800, m.clientHeight / 600);
+  const s = Math.min(m.clientWidth / W, m.clientHeight / H);
   mac.style.transform = `translate(-50%,-50%) scale(${s})`;
 }
+function boot() {
+  const m = mac.parentElement;
+  W = Math.round(H * m.clientWidth / m.clientHeight / 8) * 8;
+  mac.style.width = W + 'px';
+  mac.src = 'https://infinitemac.org/embed?disk=System+7.1&machine=Quadra+650&infinite_hd=true&saved_hd=true&screenSize=' + W + 'x' + H;
+  fit();
+}
 addEventListener('resize', fit);
-fit();
+addEventListener('load', boot);
 
 function mountDisk(path) {
   let url;
@@ -75,7 +86,7 @@ $('mount').onclick = async () => {
 };
 $('load').onclick = () => { if ($('url').value) mountDisk($('url').value); };
 $('close').onclick = () => $('dlg').close();
-$('restart').onclick = () => { if (confirm('Restart the Mac? Unsaved work will be lost.')) mac.src = mac.src; };
+$('restart').onclick = () => { if (confirm('Reset the Mac? Unsaved work will be lost.')) boot(); };
 </script>
 </body>
 </html>
