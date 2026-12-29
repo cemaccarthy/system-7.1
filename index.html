@@ -15,7 +15,8 @@ html,body{margin:0;background:#000;overflow:hidden;overscroll-behavior:none;font
 body{position:fixed;inset:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 main{flex:1;min-height:0;position:relative;overflow:hidden}
 iframe{position:absolute;left:50%;top:50%;border:0}
-footer{flex:none;height:22px;display:flex;justify-content:flex-end;align-items:center;gap:6px;padding-right:8px}
+footer{flex:none;height:22px;display:flex;justify-content:space-between;align-items:center;gap:6px;padding:0 8px}
+footer div{display:flex;gap:6px}
 footer button{background:#000;color:#777;border:1px solid #333;border-radius:4px;font:11px/16px Geneva,sans-serif;padding:0 8px;touch-action:manipulation}
 dialog{width:min(380px,92vw);background:#000;color:#ccc;border:1px solid #555;border-radius:8px}
 dialog button,dialog input{width:100%;margin-top:8px;padding:8px;font:inherit;background:#000;color:#ccc;border:1px solid #555;border-radius:6px}
@@ -23,7 +24,17 @@ dialog button,dialog input{width:100%;margin-top:8px;padding:8px;font:inherit;ba
 </head>
 <body>
 <main><iframe id="mac" title="Macintosh screen" allow="cross-origin-isolated; autoplay; fullscreen"></iframe></main>
-<footer><button id="mount">mount</button><button id="restart">reset</button></footer>
+<footer><button id="link">Link Repository</button><div><button id="mount">mount</button><button id="restart">reset</button></div></footer>
+<dialog id="gh" aria-label="Link a repository">
+  <p>Disk images you upload here go to a public GitHub repository, where anyone can see them. Work saved inside the Mac stays on this device. The token is kept on this device until you unlink.</p>
+  <input id="repo" placeholder="username/repository" autocapitalize="off" autocorrect="off">
+  <input id="token" type="password" placeholder="Fine-grained token (Contents: read and write)">
+  <button id="save">Link</button>
+  <input id="file" type="file" aria-label="Upload a disk image">
+  <p id="status" role="status"></p>
+  <button id="unlink">Unlink</button>
+  <button id="done">Close</button>
+</dialog>
 <dialog id="dlg" aria-label="Mount a disk">
   <div id="list"></div>
   <input id="url" type="url" placeholder="Disk image address (.dsk, .img)" aria-label="Disk image address">
@@ -44,9 +55,9 @@ function fit() {
 }
 function boot() {
   const m = mac.parentElement;
-  const up = Math.max(1, 640 / m.clientWidth, 480 / m.clientHeight); // small phones
-  W = Math.floor(m.clientWidth * up);
-  H = Math.floor(m.clientHeight * up);
+  const zoom = Math.min(1.25, m.clientWidth / 640, m.clientHeight / 480); // bigger = more zoomed
+  W = Math.floor(m.clientWidth / zoom);
+  H = Math.floor(m.clientHeight / zoom);
   mac.style.width = W + 'px';
   mac.style.height = H + 'px';
   // No screenSize parameter: it brings back the bezel and the side drawers.
@@ -63,18 +74,74 @@ function mountDisk(path) {
   $('dlg').close();
 }
 
+const store = {
+  get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch {} }
+};
+let repo = store.get('repo'), token = store.get('token');
+
+async function api(path, options = {}) {
+  const r = await fetch(`https://api.github.com/repos/${repo}${path}`, {
+    cache: 'no-store', ...options,
+    headers: {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json'}
+  });
+  if (!r.ok) throw Object.assign(new Error('GitHub error ' + r.status), {status: r.status});
+  return r.json();
+}
+
+$('link').onclick = () => {
+  $('repo').value = repo;
+  $('status').textContent = repo ? 'Linked to ' + repo : '';
+  $('gh').showModal();
+};
+$('save').onclick = async () => {
+  repo = $('repo').value.trim();
+  token = $('token').value.trim() || token;
+  try {
+    const info = await api('');
+    if (info.private) throw new Error('Use a public repository. The Mac cannot read private ones.');
+    store.set('repo', repo); store.set('token', token);
+    $('token').value = '';
+    $('status').textContent = 'Linked. You can upload a .dsk or .img file.';
+  } catch (e) { repo = store.get('repo'); token = store.get('token'); $('status').textContent = e.message; }
+};
+$('file').onchange = () => {
+  const f = $('file').files[0];
+  if (!f) return;
+  if (!repo) { $('status').textContent = 'Link a repository first.'; return; }
+  if (!/\.(dsk|img)$/i.test(f.name) || f.size > 40e6) { $('status').textContent = 'Choose a .dsk or .img file under 40 MB.'; return; }
+  const reader = new FileReader();
+  reader.onload = async () => {
+    $('status').textContent = 'Uploading…';
+    try {
+      await api('/contents/disks/' + encodeURIComponent(f.name), {method: 'PUT',
+        body: JSON.stringify({message: 'Add ' + f.name, content: reader.result.split(',')[1]})});
+      $('status').textContent = 'Uploaded. Close this and tap mount.';
+    } catch (e) { $('status').textContent = e.status === 422 ? 'A file with that name is already there.' : e.message; }
+  };
+  reader.readAsDataURL(f);
+};
+$('unlink').onclick = () => {
+  repo = token = ''; store.set('repo', ''); store.set('token', '');
+  $('status').textContent = 'Unlinked.';
+};
+$('done').onclick = () => $('gh').close();
+
 $('mount').onclick = async () => {
   $('msg').textContent = '';
+  $('list').replaceChildren();
   $('dlg').showModal();
   try {
-    const names = await (await fetch('disks/disks.json', {cache: 'no-store'})).json();
-    $('list').replaceChildren(...names.map(name => {
+    const disks = repo
+      ? (await api('/contents/disks')).filter(f => /\.(dsk|img)$/i.test(f.name)).map(f => [f.name, f.download_url])
+      : (await (await fetch('disks/disks.json', {cache: 'no-store'})).json()).map(n => [n, 'disks/' + encodeURIComponent(n)]);
+    $('list').replaceChildren(...disks.map(([name, url]) => {
       const b = document.createElement('button');
       b.textContent = 'Mount ' + name;
-      b.onclick = () => mountDisk('disks/' + encodeURIComponent(name));
+      b.onclick = () => mountDisk(url);
       return b;
     }));
-  } catch { $('msg').textContent = 'Could not read disks/disks.json.'; }
+  } catch (e) { $('msg').textContent = 'Could not list disks. ' + e.message; }
 };
 $('load').onclick = () => { if ($('url').value) mountDisk($('url').value); };
 $('close').onclick = () => $('dlg').close();
