@@ -55,17 +55,47 @@ function fit() {
 }
 function boot() {
   const m = mac.parentElement;
-  const zoom = Math.min(1.25, m.clientWidth / 640, m.clientHeight / 480); // bigger = more zoomed
+  const zoom = Math.min(1.5625, m.clientWidth / 640, m.clientHeight / 480); // bigger = more zoomed
   W = Math.floor(m.clientWidth / zoom);
   H = Math.floor(m.clientHeight / zoom);
   mac.style.width = W + 'px';
   mac.style.height = H + 'px';
   // No screenSize parameter: it brings back the bezel and the side drawers.
-  mac.src = 'https://infinitemac.org/embed?disk=System+7.1&machine=Quadra+650&infinite_hd=true&saved_hd=true';
+  mac.src = 'https://infinitemac.org/embed?disk=System+7.1&machine=Quadra+650&infinite_hd=true&saved_hd=true&appleTalk=' +
+    encodeURIComponent((location.host + location.pathname).replace(/[^a-z0-9]/gi, '-'));
   fit();
 }
 addEventListener('resize', fit);
-addEventListener('load', boot);
+// Start once the page is isolated (reloads one time on the first visit).
+async function start() {
+  try {
+    if (!crossOriginIsolated && !sessionStorage.getItem('iso')) {
+      await navigator.serviceWorker.register('sw.js');
+      await navigator.serviceWorker.ready;
+      sessionStorage.setItem('iso', '1');
+      location.reload();
+      return;
+    }
+  } catch {}
+  boot();
+}
+addEventListener('load', start);
+
+// Keep the keyboard on the Mac, and pass on any keys that reach this page instead.
+const dialogOpen = () => document.querySelector('dialog[open]');
+const focusMac = () => setTimeout(() => { if (!dialogOpen()) mac.focus(); }, 50);
+mac.addEventListener('load', focusMac);
+addEventListener('focus', focusMac);
+document.addEventListener('visibilitychange', focusMac);
+document.addEventListener('click', focusMac);
+document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', focusMac));
+for (const [event, type] of [['keydown', 'emulator_key_down'], ['keyup', 'emulator_key_up']]) {
+  addEventListener(event, e => {
+    if (dialogOpen()) return;
+    e.preventDefault();
+    mac.contentWindow.postMessage({type, code: e.code}, 'https://infinitemac.org');
+  });
+}
 
 function mountDisk(path) {
   let url;
